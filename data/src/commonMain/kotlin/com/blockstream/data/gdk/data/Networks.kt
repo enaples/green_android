@@ -38,6 +38,17 @@ data class Networks(
         )
     }
 
+    // Lightning of testnet wallets, only reachable on a self-hosted Greenlight testserver.
+    // Same id, so id based checks still match, but testnet chain and explorer.
+    val testnetLightning by lazy {
+        lightning.copy(
+            isMainnet = false,
+            explorerUrl = testnetBitcoinElectrum.explorerUrl
+        )
+    }
+
+    fun lightning(isTestnet: Boolean) = if (isTestnet) testnetLightning else lightning
+
     val liquidAmp2 by lazy {
         getNetworkById(Network.ElectrumLiquid).copy(
             network = Network.LiquidAmp2Mainnet,

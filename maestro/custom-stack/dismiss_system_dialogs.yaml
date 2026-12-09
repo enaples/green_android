@@ -1,0 +1,9 @@
+# Slow emulators show "<app> isn't responding" dialogs that cover the app
+appId: com.greenaddress.greenbits_android_wallet.dev
+---
+- repeat:
+    while:
+      visible: "Wait"
+    times: 3
+    commands:
+      - tapOn: "Wait"

@@ -1,0 +1,23 @@
+# Creates a Lightning invoice on the wallet's Greenlight node.
+# Needs inbound liquidity: open a channel to the node first (see README.md), then run
+# this flow without resetting the app: `maestro test lightning_receive.yaml`.
+appId: com.greenaddress.greenbits_android_wallet.dev
+env:
+  AMOUNT: "0.001"
+---
+- runFlow: open_wallet.yaml
+
+- tapOn:
+    id: "lnbtc"
+- tapOn: "Receive"
+- tapOn:
+    id: "amount"
+- inputText: ${AMOUNT}
+- hideKeyboard
+- tapOn: "Create Invoice"
+- extendedWaitUntil:
+    visible:
+      id: "lightning_invoice_qr"
+    timeout: 90000
+# Signet invoice
+- assertVisible: "LNTB  S1.*"

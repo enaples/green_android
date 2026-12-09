@@ -1,6 +1,7 @@
 package com.blockstream.data.gdk
 
 import co.touchlab.kermit.Logger
+import com.blockstream.data.data.CustomStack
 import com.blockstream.data.gdk.data.AuthHandlerStatus
 import com.blockstream.data.gdk.data.FeeEstimation
 import com.blockstream.data.gdk.data.LiquidAssets
@@ -43,6 +44,7 @@ import com.blockstream.utils.Loggable
 import com.russhwolf.settings.ObservableSettings
 import com.russhwolf.settings.set
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -336,6 +338,52 @@ class Gdk constructor(
                 settings[KEY_CUSTOM_NETWORK] = jsonElement.toString()
             }
         }
+    }
+
+    // Point the singlesig testnet networks to a self-hosted stack. A custom signet shares the
+    // testnet encoding, and the Elements chain the Liquid testnet address prefixes, so only the
+    // chain identity, the Electrum server and the explorer change. A chain the stack leaves out
+    // keeps Blockstream's servers.
+    fun useCustomStack(customStack: CustomStack) {
+        customStack.bitcoin?.also { backend ->
+            overrideElectrumNetwork(Network.ElectrumTestnet, backend)
+        }
+
+        customStack.liquid?.also { chain ->
+            overrideElectrumNetwork(Network.ElectrumTestnetLiquid, chain.backend) {
+                put("policy_asset", chain.policyAsset)
+                put("genesis_hash", chain.genesisHash)
+            }
+        }
+    }
+
+    private fun overrideElectrumNetwork(
+        id: String,
+        backend: CustomStack.Backend,
+        extra: JsonObjectBuilder.() -> Unit = {}
+    ) {
+        val electrumUrl = backend.electrumUrl
+        val explorerUrl = backend.explorerUrl
+
+        networks().getNetworkAsJsonElement(id)?.jsonObject?.let { obj ->
+            buildJsonObject {
+                for (k in obj) {
+                    put(k.key, k.value)
+                }
+                // Plain TCP Electrum server
+                put("electrum_url", electrumUrl)
+                put("electrum_tls", false)
+                put("electrum_onion_url", "")
+                explorerUrl?.also {
+                    put("tx_explorer_url", "$it/tx/")
+                    put("address_explorer_url", "$it/address/")
+                }
+                extra()
+            }.also {
+                registerNetwork(id, it)
+                logger.i { "$id now uses $electrumUrl" }
+            }
+        } ?: logger.w { "Network $id not found, custom stack not applied" }
     }
 
     private var _networks: Networks? = null

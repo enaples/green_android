@@ -1,0 +1,20 @@
+# Enables Lightning, which registers a node with the self-hosted Greenlight testserver.
+# Run after create_testnet_wallet.yaml, with the certificates pushed by run.sh.
+appId: com.greenaddress.greenbits_android_wallet.dev
+---
+- runFlow: open_wallet.yaml
+
+- tapOn: "Settings"
+- tapOn:
+    id: "lightning_settings"
+- tapOn: "Enable Lightning"
+# Registering and starting the Greenlight node takes a while on the testserver
+- extendedWaitUntil:
+    notVisible: "Enabling Lightning.*"
+    timeout: 120000
+- assertNotVisible: "Something went wrong.*"
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible:
+      id: "lnbtc"
+    timeout: 90000

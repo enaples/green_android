@@ -1,0 +1,19 @@
+# Shows a receive address of the self-hosted Elements chain (policy asset ${LIQUID_ASSET}).
+# Run after create_testnet_wallet.yaml. run.sh passes LIQUID_ASSET from the
+# STACK_LIQUID_POLICY_ASSET of local.properties; on its own use
+# `maestro test -e LIQUID_ASSET=<asset id> liquid_receive.yaml`.
+appId: com.greenaddress.greenbits_android_wallet.dev
+---
+- runFlow: open_wallet.yaml
+- tapOn:
+    id: ${LIQUID_ASSET}
+- tapOn: "Receive"
+- scrollUntilVisible:
+    element:
+      id: "address_text"
+- copyTextFrom:
+    id: "address_text"
+# Liquid testnet confidential addresses, same prefixes as the self-hosted chain
+- assertTrue: ${maestro.copiedText.split(' ').join('').startsWith('tlq1')}
+- evalScript: ${output.liquidAddress = maestro.copiedText.split(' ').join('')}
+- evalScript: ${console.log('Liquid receive address ' + output.liquidAddress)}

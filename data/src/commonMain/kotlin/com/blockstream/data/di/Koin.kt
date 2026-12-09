@@ -16,6 +16,7 @@ import com.blockstream.data.managers.PromoManager
 import com.blockstream.data.managers.SessionManager
 import com.blockstream.data.managers.SettingsManager
 import com.blockstream.data.managers.WalletSettingsManager
+import com.blockstream.glsdk.Network
 import com.blockstream.utils.LogBucket
 import com.blockstream.utils.Loggable.Companion.FILE_LOG_QUALIFIER
 import kotlinx.coroutines.MainScope
@@ -76,7 +77,9 @@ fun commonModules(appConfig: AppConfig): List<Module> {
                         parametersOf("GDK", LogBucket.Gdk)
                     }
                 )
-            )
+            ).also { gdk ->
+                appConfig.customStack?.also { gdk.useCustomStack(it) }
+            }
         }
         single {
             val greenlightKeys = GreenlightKeys(
@@ -85,7 +88,8 @@ fun commonModules(appConfig: AppConfig): List<Module> {
                 },
                 deviceCert = appConfig.greenlightCert?.takeIf { it.isNotBlank() }?.let {
                     Base64.decode(it)
-                }
+                },
+                network = if (appConfig.customStack != null) Network.TESTNET else Network.BITCOIN
             )
 
             LightningManager(greenlightKeys, get(), get(), get(), get(), get(), get())

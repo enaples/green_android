@@ -9,6 +9,7 @@ import com.blockstream.glsdk.Handle
 import com.blockstream.glsdk.LnUrlPayRequest
 import com.blockstream.glsdk.LnUrlWithdrawRequest
 import com.blockstream.glsdk.LnUrlWithdrawRequestData
+import com.blockstream.glsdk.Network
 import com.blockstream.glsdk.Node
 import com.blockstream.glsdk.NodeBuilder
 import com.blockstream.glsdk.NodeEventListener
@@ -104,8 +105,16 @@ class GreenlightSdk constructor(private val nodeRpc: Node) {
 
     companion object : Loggable(bucket = LogBucket.Lightning) {
 
-        fun config(greenlightKeys: GreenlightKeys) =
-            Config().withDeveloperCert(greenlightKeys.developerCert ?: throw Exception("No developer cert provided"))
+        fun config(greenlightKeys: GreenlightKeys): Config {
+            val config = Config().withNetwork(greenlightKeys.network)
+            val developerCert = greenlightKeys.developerCert
+            return when {
+                developerCert != null -> config.withDeveloperCert(developerCert)
+                // Self-hosted testservers accept nodes without a developer certificate
+                greenlightKeys.network != Network.BITCOIN -> config
+                else -> throw Exception("No developer cert provided")
+            }
+        }
 
         suspend fun restoreCredentials(mnemonic: String, greenlightKeys: GreenlightKeys): ByteArray {
             return NodeBuilder(config = config(greenlightKeys)).recover(mnemonic = mnemonic).use { node ->

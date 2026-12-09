@@ -1,0 +1,37 @@
+# Brings the app to the wallet home: launches it, logs in with PIN ${PIN} when asked,
+# and goes back from any inner screen. Expects a wallet (create_testnet_wallet.yaml).
+appId: com.greenaddress.greenbits_android_wallet.dev
+env:
+  PIN: "1"
+---
+- launchApp
+- runFlow: dismiss_system_dialogs.yaml
+# launchApp restarts the app, and a cold start on an emulator takes several seconds:
+# wait for the PIN screen before deciding whether to log in
+- extendedWaitUntil:
+    visible: "Enter Your PIN"
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "Enter Your PIN"
+    commands:
+      - repeat:
+          times: 6
+          commands:
+            - tapOn:
+                id: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: "total_balance"
+    timeout: 30000
+    optional: true
+- repeat:
+    while:
+      notVisible:
+        id: "total_balance"
+    times: 4
+    commands:
+      - back
+- assertVisible:
+    id: "total_balance"

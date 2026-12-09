@@ -327,7 +327,9 @@ class GdkSession constructor(
     val defaultNetwork: Network
         get() = defaultNetworkOrNull!!
 
-    val lightning: Network by lazy { networks.lightning }
+    // Follows the wallet chain, so a testnet wallet's Lightning links to the testnet explorer
+    val lightning: Network
+        get() = networks.lightning(isTestnet)
 
     val bitcoin
         get() = bitcoinSinglesig ?: bitcoinMultisig
@@ -655,6 +657,10 @@ class GdkSession constructor(
     // Use it only for connected sessions
     fun supportsLightning() = supportsLightning(isWatchOnly = isWatchOnlyValue, device = device)
 
+    // Testnet wallets get Lightning only from a self-hosted Greenlight testserver
+    val supportsTestnetLightning: Boolean
+        get() = appConfig.customStack != null
+
     val lightningFailedToInitialize
         get() = lightningManager.failedToInitialize
 
@@ -664,12 +670,17 @@ class GdkSession constructor(
 
     fun networks(isTestnet: Boolean, isWatchOnly: Boolean, device: GreenDevice?): List<Network> {
         return if (isTestnet) {
+            // A self-hosted chain has no multisig or AMP server: keep Blockstream's testnet ones
+            // out of the wallet, they would mix a second chain into the same asset
+            val customBitcoin = appConfig.customStack?.bitcoin != null
+            val customLiquid = appConfig.customStack?.liquid != null
+
             listOfNotNull(
                 networks.testnetBitcoinElectrum,
-                networks.testnetBitcoinGreen,
+                networks.testnetBitcoinGreen.takeIf { !customBitcoin },
                 networks.testnetLiquidElectrum,
-                networks.testnetLiquidGreen,
-                networks.liquidTestnetAmp2.takeIf { device == null && !isWatchOnly }
+                networks.testnetLiquidGreen.takeIf { !customLiquid },
+                networks.liquidTestnetAmp2.takeIf { device == null && !isWatchOnly && !customLiquid }
             )
         } else {
             listOfNotNull(
