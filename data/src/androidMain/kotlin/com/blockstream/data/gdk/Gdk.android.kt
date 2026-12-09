@@ -266,6 +266,8 @@ class AndroidGdk(printGdkMessages: Boolean, config: InitConfig, logger: Logger) 
 
     override fun registerNetwork(id: String, network: JsonElement) {
         GDK.register_network(id, network)
+        // Re-read the networks so the registered one is picked up
+        _cachedNetworks = null
     }
 
     override fun blindTransaction(session: GASession, createTransaction: JsonElement): GAAuthHandler =

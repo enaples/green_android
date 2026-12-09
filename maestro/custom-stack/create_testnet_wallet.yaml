@@ -1,0 +1,52 @@
+# Creates a new testnet software wallet with PIN ${PIN}.
+# Expects a freshly cleared app (see run.sh).
+appId: com.greenaddress.greenbits_android_wallet.dev
+env:
+  PIN: "1"
+---
+- launchApp
+- runFlow: dismiss_system_dialogs.yaml
+
+# Allow testnet wallets
+- tapOn:
+    id: "action_menu"
+- tapOn: "App Settings"
+- scrollUntilVisible:
+    element:
+      id: "enable_testnet_switch"
+- tapOn:
+    id: "enable_testnet_switch"
+    checked: false
+    optional: true
+- assertVisible:
+    id: "enable_testnet_switch"
+    checked: true
+- back
+
+# New wallet on testnet
+- tapOn:
+    id: "get_started"
+- tapOn:
+    id: "deny_analytics"
+    optional: true
+- tapOn: "Set Up Mobile Wallet"
+- tapOn: "Testnet"
+
+# Set and confirm the PIN
+- repeat:
+    times: 2
+    commands:
+      - repeat:
+          times: 6
+          commands:
+            - tapOn:
+                id: ${PIN}
+      - tapOn:
+          text: "Continue"
+          optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: "total_balance"
+    timeout: 60000
+- assertVisible: "Testnet Liquid Bitcoin"

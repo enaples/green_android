@@ -2,11 +2,13 @@ package com.blockstream.green.di
 
 import android.app.Application
 import android.content.Context
+import android.system.Os
 import androidx.lifecycle.LifecycleObserver
 import com.blockstream.compose.di.initKoin
 import com.blockstream.data.CountlyBase
 import com.blockstream.data.config.AppInfo
 import com.blockstream.data.data.AppConfig
+import com.blockstream.data.data.CustomStack
 import com.blockstream.gms.di.gmsModule
 import com.blockstream.green.BuildConfig
 import com.blockstream.green.R
@@ -20,6 +22,7 @@ import com.blockstream.green.utils.installationInfo
 import com.blockstream.green.utils.isDevelopmentFlavor
 import org.koin.dsl.binds
 import org.koin.dsl.module
+import java.io.File
 
 fun initKoinAndroid(context: Context) {
     val appInfo = AppInfo(
@@ -31,6 +34,8 @@ fun initKoinAndroid(context: Context) {
         installation = context.installationInfo()
     )
 
+    val customStack = customStack(context)
+
     val appConfig = AppConfig.default(
         isDebug = BuildConfig.DEBUG,
         filesDir = context.filesDir.absolutePath,
@@ -38,7 +43,8 @@ fun initKoinAndroid(context: Context) {
         analyticsFeatureEnabled = context.resources.getBoolean(R.bool.feature_analytics),
         lightningFeatureEnabled = context.resources.getBoolean(R.bool.feature_lightning),
         storeRateEnabled = context.resources.getBoolean(R.bool.feature_rate_google_play),
-        appKeysString = BuildConfig.APP_KEYS
+        appKeysString = BuildConfig.APP_KEYS,
+        customStack = customStack
     )
 
     initKoin(
@@ -70,4 +76,29 @@ fun initKoinAndroid(context: Context) {
         viewModels,
         gmsModule
     )
+}
+
+// Self-hosted backend configured in local.properties (development flavor only).
+// gl-client reads its scheduler and certificates from the environment, so export them
+// before glsdk is used. Push the certificates with `adb push` into <external files>/gl.
+private fun customStack(context: Context): CustomStack? {
+    if (BuildConfig.STACK_GL_SCHEDULER.isBlank()) return null
+
+    val certsDir = File(context.getExternalFilesDir(null), "gl").apply { mkdirs() }.absolutePath
+
+    return CustomStack.from(
+        greenlightSchedulerUrl = BuildConfig.STACK_GL_SCHEDULER,
+        greenlightCertsDir = certsDir,
+        bitcoinElectrumUrl = BuildConfig.STACK_BITCOIN_ELECTRUM,
+        bitcoinExplorerUrl = BuildConfig.STACK_BITCOIN_EXPLORER,
+        liquidElectrumUrl = BuildConfig.STACK_LIQUID_ELECTRUM,
+        liquidPolicyAsset = BuildConfig.STACK_LIQUID_POLICY_ASSET,
+        liquidGenesisHash = BuildConfig.STACK_LIQUID_GENESIS_HASH,
+        liquidExplorerUrl = BuildConfig.STACK_LIQUID_EXPLORER
+    )?.also {
+        Os.setenv("GL_SCHEDULER_GRPC_URI", it.greenlightSchedulerUrl, true)
+        Os.setenv("GL_CA_CRT", it.greenlightCaCrt, true)
+        Os.setenv("GL_NOBODY_CRT", it.greenlightNobodyCrt, true)
+        Os.setenv("GL_NOBODY_KEY", it.greenlightNobodyKey, true)
+    }
 }

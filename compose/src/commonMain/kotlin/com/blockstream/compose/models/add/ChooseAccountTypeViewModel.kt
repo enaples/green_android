@@ -118,7 +118,7 @@ class ChooseAccountTypeViewModel(greenWallet: GreenWallet, initAsset: AssetBalan
                         canBeAdded = !session.hasAmpLegacyAccount
                     )
                 } else if (asset.asset.isLightning) {
-                    if (session.supportsLightning() && settingsManager.isLightningAvailable() && !session.isTestnet) {
+                    if (session.supportsLightning() && settingsManager.isLightningAvailable() && (!session.isTestnet || session.supportsTestnetLightning)) {
                         list += AccountTypeLook(
                             AccountType.LIGHTNING, canBeAdded = !session.hasLightning
                         )

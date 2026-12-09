@@ -36,6 +36,17 @@ if (localPropertiesFile.exists()) {
 
 val appKeys = rootProject.file("app_keys.txt").takeIf { it.exists() }?.readText() ?: ""
 
+// Self-hosted backend for the development flavor, e.g. STACK_GL_SCHEDULER=https://10.0.0.1:2601
+val stackFields = listOf(
+    "STACK_GL_SCHEDULER",
+    "STACK_BITCOIN_ELECTRUM",
+    "STACK_BITCOIN_EXPLORER",
+    "STACK_LIQUID_ELECTRUM",
+    "STACK_LIQUID_POLICY_ASSET",
+    "STACK_LIQUID_GENESIS_HASH",
+    "STACK_LIQUID_EXPLORER"
+).associateWith { localProperties.getProperty(it) ?: "" }
+
 android {
     namespace = "com.blockstream.green"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
@@ -51,6 +62,9 @@ android {
 
         testApplicationId = "com.blockstream.green.test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Self-hosted backend, see CustomStack. Empty means Blockstream's servers.
+        stackFields.keys.forEach { buildConfigField("String", it, "\"\"") }
     }
 
     signingConfigs {
@@ -80,6 +94,9 @@ android {
             val devPinCode = localProperties.getProperty("DEV_PIN_CODE") ?: ""
             buildConfigField("String", "DEV_PIN_CODE", """"$devPinCode"""")
             buildConfigField("String", "APP_KEYS", """"$appKeys"""")
+
+            // Self-hosted backend from local.properties
+            stackFields.forEach { (field, value) -> buildConfigField("String", field, """"$value"""") }
         }
 
         create("productionGoogle") {

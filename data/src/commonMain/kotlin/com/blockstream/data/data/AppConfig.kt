@@ -13,7 +13,8 @@ data class AppConfig(
     val zendeskClientId: String? = null,
     val analyticsFeatureEnabled: Boolean = true,
     val lightningFeatureEnabled: Boolean = true,
-    val storeRateEnabled: Boolean = false
+    val storeRateEnabled: Boolean = false,
+    val customStack: CustomStack? = null
 ) {
     companion object : Loggable() {
         fun default(
@@ -23,11 +24,13 @@ data class AppConfig(
             analyticsFeatureEnabled: Boolean,
             lightningFeatureEnabled: Boolean,
             storeRateEnabled: Boolean,
-            appKeysString: AppKeysString?
+            appKeysString: AppKeysString?,
+            customStack: CustomStack? = null
         ): AppConfig {
             val appKeys: AppKeys? = appKeysString?.takeIf { it.isNotBlank() }?.let { AppKeys.fromText(it) }
 
-            if (lightningFeatureEnabled && (appKeys?.greenlightCert == null || appKeys.greenlightKey == null)) {
+            // A self-hosted Greenlight testserver does not require a developer certificate
+            if (lightningFeatureEnabled && customStack == null && (appKeys?.greenlightCert == null || appKeys.greenlightKey == null)) {
                 logger.i { "Lightning Feature turned off" }
             }
 
@@ -39,8 +42,9 @@ data class AppConfig(
                 greenlightCert = appKeys?.greenlightCert,
                 zendeskClientId = appKeys?.zendeskClientId,
                 analyticsFeatureEnabled = analyticsFeatureEnabled,
-                lightningFeatureEnabled = lightningFeatureEnabled && appKeys?.greenlightCert != null,
-                storeRateEnabled = storeRateEnabled
+                lightningFeatureEnabled = lightningFeatureEnabled && (appKeys?.greenlightCert != null || customStack != null),
+                storeRateEnabled = storeRateEnabled,
+                customStack = customStack
             )
         }
     }
