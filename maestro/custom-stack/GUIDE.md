@@ -9,6 +9,7 @@ everything around them.
 - [1. Build the app with new settings and certificates](#1-build-the-app-with-new-settings-and-certificates)
 - [2. Run the emulator](#2-run-the-emulator)
 - [3. Test a feature on another branch](#3-test-a-feature-on-another-branch)
+- [4. Get glsdk 0.3.0-testnet on a new machine](#4-get-glsdk-030-testnet-on-a-new-machine)
 - [Troubleshooting](#troubleshooting)
 - [Quick reference](#quick-reference)
 
@@ -62,11 +63,10 @@ The stack and its ports, as the emulator reaches them:
   ```bash
   ls ~/.m2/repository/com/blockstream/glsdk-android/0.3.0-testnet/
   ```
-  If it's missing, or you changed glsdk, publish it again from
-  `~/Documents/greenlight-glsdk-testnet/libs/gl-sdk-android` with
-  `./gradlew publishToMavenLocal`, after rebuilding its native libraries the way that
-  repository does. If you republish the same version string, build the app once with
-  `--refresh-dependencies`.
+  If it's missing, follow **section 4**. It covers a machine without the glsdk checkout
+  too: you don't need a fork. If you already have `~/Documents/greenlight-glsdk-testnet`
+  and only changed glsdk, rebuild and publish it again (4.5 and 4.6). If you republish
+  the same version string, build the app once with `--refresh-dependencies`.
 - **GDK native libraries.** You don't need to do anything: `:gdk:preBuild` runs
   `gdk/fetch_android_binaries.sh` when `gdk/src/main/jniLibs` is missing. This matters for
   new worktrees (section 3), which start without them.
@@ -394,7 +394,7 @@ git switch master                         # master is clean again
 - `local.properties` and the certificates are gitignored, so they never end up in the commit.
 - Keep `dev/custom-stack` **local**: don't push it, and don't base PRs on it. It sets
   `glsdk 0.3.0-testnet`, which exists only in your `~/.m2`. Any CI or teammate would
-  fail to resolve it.
+  fail to resolve it until they follow section 4.
 - When `master` moves: `git switch dev/custom-stack && git rebase master`.
 
 ### 3.3 Recommended: a worktree per feature branch, with a throwaway test branch
@@ -493,6 +493,193 @@ work first.
 
 ---
 
+## 4. Get glsdk 0.3.0-testnet on a new machine
+
+Use this section when `~/.m2/repository/com/blockstream/glsdk-android/0.3.0-testnet/` is
+missing, for example on a new Mac or after clearing `~/.m2`, and you don't have
+`~/Documents/greenlight-glsdk-testnet`.
+
+### 4.1 What 0.3.0-testnet is, and why you don't need a fork
+
+`0.3.0-testnet` is **upstream glsdk 0.3.0** (tag `gl-sdk-v0.3.0` in
+`Blockstream/greenlight`) **plus a small patch**:
+
+| File | Change |
+|---|---|
+| `libs/gl-sdk/src/lib.rs` | Adds `Network.TESTNET`, which maps to Bitcoin testnet. Signet uses the same address and key encoding |
+| `libs/gl-sdk/src/node.rs` | A `TESTNET` node accepts signet invoices (`lntbs…`) |
+| `libs/gl-sdk-cli/src/util.rs` | The CLI accepts `testnet` and `signet` |
+| `libs/gl-sdk-android/gradle.properties` | `libraryVersion=0.3.0-testnet`, so it can't be mistaken for the real 0.3.0 from Maven Central |
+
+The app needs the patch because `data/.../di/Koin.kt` passes `Network.TESTNET` to glsdk
+when the custom stack is on. Upstream 0.3.0 has only `BITCOIN` and `REGTEST`.
+
+**The patch was never committed or pushed.** It isn't in `Blockstream/greenlight`, and it
+isn't in `enaples/greenlight` either. A copy lives in this repo:
+`maestro/custom-stack/glsdk-0.3.0-testnet.patch`. So:
+
+- **You don't need to fork anything.** Clone upstream, check out the tag, apply the patch.
+  You only need read access to a public repository.
+- The `signet-integration` and `working-with-signet` branches of `enaples/greenlight` are
+  for gl-testserver (the Docker stack), not for the glsdk the app uses. Don't build
+  glsdk from them.
+- Fork only to keep your own glsdk changes beyond this patch. In that case, push a branch
+  to your fork and regenerate the patch file from it.
+
+There are two ways to get the artifact. Pick one:
+
+| | 4.2 Copy `~/.m2` from another Mac | 4.3–4.7 Build from source |
+|---|---|---|
+| Needs | A Mac that already has the artifact | Xcode, Rust, the Android NDK, about 30–60 min the first time |
+| Checksums in `verification-metadata.xml` | Match the copy from the original build, nothing to update | Differ, because native builds aren't byte-for-byte reproducible. Update them (4.7) |
+
+### 4.2 Option A: copy it from a machine that has it
+
+On the Mac that has it:
+
+```bash
+tar -C ~/.m2/repository -czf glsdk-0.3.0-testnet.tgz \
+  com/blockstream/glsdk/0.3.0-testnet \
+  com/blockstream/glsdk-android/0.3.0-testnet \
+  com/blockstream/glsdk-jvm/0.3.0-testnet \
+  com/blockstream/glsdk-iosarm64/0.3.0-testnet \
+  com/blockstream/glsdk-iossimulatorarm64/0.3.0-testnet
+```
+
+On the new Mac:
+
+```bash
+mkdir -p ~/.m2/repository
+tar -C ~/.m2/repository -xzf glsdk-0.3.0-testnet.tgz
+ls ~/.m2/repository/com/blockstream/glsdk-android/0.3.0-testnet/   # .aar, .module, .pom
+```
+
+Then go straight to 4.7. Copy all five folders: `com.blockstream:glsdk` is a Kotlin
+Multiplatform library, and its root module points Gradle to the per-platform modules.
+
+### 4.3 Option B, step 1: install the toolchain (one time)
+
+The glsdk Android library is Rust compiled for four Android ABIs, plus Kotlin bindings
+generated by UniFFI. Publishing it on a Mac also builds its iOS targets, so you need
+Xcode as well.
+
+```bash
+# Xcode (full app, not only the Command Line Tools), then:
+xcode-select -p                      # must print /Applications/Xcode.app/Contents/Developer
+
+# Task runner and protobuf compiler
+brew install go-task protobuf
+
+# Rust. Upstream CI uses 1.88.0. A newer stable works as well
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # skip if rustup exists
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android \
+  x86_64-linux-android aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+# Cross-compiling helper, the same version as upstream CI
+cargo install cargo-ndk --version 3.5.4
+
+# Android NDK (any recent one; this Mac uses 30.0.16248370)
+~/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager "ndk;30.0.16248370"
+```
+
+`gobley-uniffi-bindgen` doesn't need to be installed separately: the build task installs it
+(4.5).
+
+### 4.4 Option B, step 2: get the source and apply the patch
+
+Use a **separate** clone. Don't reuse `~/Documents/greenlight`: that one is on
+`signet-integration` for gl-testserver.
+
+```bash
+cd ~/Documents
+git clone https://github.com/Blockstream/greenlight.git greenlight-glsdk-testnet
+cd greenlight-glsdk-testnet
+
+git switch -c glsdk-0.3.0-testnet gl-sdk-v0.3.0     # local branch at the upstream tag
+git apply ~/Documents/green_android/maestro/custom-stack/glsdk-0.3.0-testnet.patch
+
+git diff --stat                                      # 4 files changed, 11 insertions(+), 3 deletions(-)
+grep libraryVersion libs/gl-sdk-android/gradle.properties   # libraryVersion=0.3.0-testnet
+```
+
+Optional, but useful later: `git commit -am "glsdk: TESTNET network for the custom stack"`.
+A commit keeps the patch safe from a `git checkout .` or `git stash`.
+
+If `git apply` reports a conflict, you're not on `gl-sdk-v0.3.0`. Check with
+`git tag --points-at HEAD`: the list must include `gl-sdk-v0.3.0`.
+
+### 4.5 Option B, step 3: build the native libraries and bindings
+
+```bash
+cd ~/Documents/greenlight-glsdk-testnet
+export ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/30.0.16248370
+echo "sdk.dir=$HOME/Library/Android/sdk" > libs/gl-sdk-android/local.properties
+
+task build:kotlin
+```
+
+`task build:kotlin` is what upstream CI runs (`.github/workflows/kotlin.yml`). It:
+
+1. builds `libglsdk.so` for `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64` with
+   `cargo ndk`, into `libs/gl-sdk-android/lib/src/androidMain/jniLibs/`;
+2. builds the iOS static libraries;
+3. generates the Kotlin bindings with `gobley-uniffi-bindgen` and copies them into
+   `libs/gl-sdk-android/lib/src/`;
+4. copies the NDK's `libc++_shared.so` next to each `libglsdk.so`.
+
+The first run compiles the whole Rust dependency tree seven times and takes a while.
+Check the result:
+
+```bash
+ls libs/gl-sdk-android/lib/src/androidMain/jniLibs/*/          # libglsdk.so + libc++_shared.so, 4 ABIs
+grep -c TESTNET libs/gl-sdk-android/lib/src/commonMain/kotlin/com/blockstream/glsdk/glsdk.common.kt   # > 0
+```
+
+Everything generated here is gitignored, so `git status` stays at the 4 patched files.
+
+### 4.6 Option B, step 4: publish to `~/.m2`
+
+```bash
+cd ~/Documents/greenlight-glsdk-testnet/libs/gl-sdk-android
+./gradlew :lib:publishToMavenLocal
+ls ~/.m2/repository/com/blockstream/glsdk-android/0.3.0-testnet/
+```
+
+Publishing to Maven Local skips GPG signing, so you don't need a key. JDK 17 works, and
+upstream CI uses 21.
+
+### 4.7 Build green_android against it
+
+Nothing changes in green_android's Gradle files: `libs.versions.toml` already asks for
+`0.3.0-testnet`, and the root `build.gradle.kts` already includes `mavenLocal()`.
+
+```bash
+cd ~/Documents/green_android
+./gradlew :androidApp:assembleDevelopmentDebug
+```
+
+- **With option A (copy)**, this should pass as is.
+- **With option B (build)**, expect `Dependency verification failed` on the
+  `com.blockstream:glsdk*:0.3.0-testnet` artifacts. `gradle/verification-metadata.xml`
+  holds the checksums of the original Mac's build. Record yours, then check that only
+  glsdk entries changed:
+
+  ```bash
+  ./gradlew --write-verification-metadata sha256 help
+  git diff gradle/verification-metadata.xml     # only com.blockstream glsdk* 0.3.0-testnet hashes
+  ```
+
+  These hashes belong to your machine. Keep them on your local `dev/custom-stack` branch
+  (3.2), and don't push them.
+- If you republish the same version later, Gradle may keep the old copy. Build once with
+  `--refresh-dependencies`.
+- `Unresolved reference 'TESTNET'` in `Koin.kt` means the published library doesn't
+  have the patch. Go back to 4.4 and check `git diff --stat`.
+
+Then continue with section 1.2.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -506,7 +693,10 @@ work first.
 | "Enable Lightning" fails, TLS or certificate error | Certificates from an older testserver run, or none pushed | Push them again from `gl-testserver/data` (1.5), `pm clear`, new wallet |
 | Lightning worked yesterday, fails today | gl-testserver restarted and forgot the node | `run.sh` with the current data folder (a full reset) |
 | No Lightning option in the testnet wallet | Not a `development` build, or blank `STACK_GL_SCHEDULER` | Check `BuildConfig` (1.7) and use `installDevelopmentDebug` |
-| `Could not find com.blockstream:glsdk:0.3.0-testnet` | Missing from `~/.m2` (new machine, cleaned cache) | Publish it again (1.1) |
+| `Could not find com.blockstream:glsdk:0.3.0-testnet` | Missing from `~/.m2` (new machine, cleaned cache) | Copy it from another Mac (4.2) or build it from upstream plus the patch (4.3–4.6) |
+| `Unresolved reference 'TESTNET'` in `Koin.kt` | The glsdk in `~/.m2` was built without the testnet patch | Apply `glsdk-0.3.0-testnet.patch` (4.4), rebuild, publish, then `--refresh-dependencies` |
+| `task build:kotlin`: `libc++_shared.so: No such file` | `ANDROID_NDK_HOME` isn't set, or points to the wrong folder | `export ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/<version>` (4.5) |
+| `Dependency verification failed` on `glsdk*-0.3.0-testnet` | glsdk was rebuilt, so its checksums are new | Expected after 4.6: record them (4.7) |
 | `Dependency verification failed` | A dependency changed (often after a merge) | Review, then `./gradlew --write-verification-metadata sha256 help` |
 | `xpay`: `Unknown source node <cln id>` | Paid from the LSP itself | Pay from `cln2` through a `cln2 → cln` channel (2.5) |
 | `docker exec cln2 cli …`: `/usr/bin/lightning-cli: No such file` | Wrong path in `cln2`'s wrapper | Use `docker exec cln2 lightning-cli --conf=/lightningd/lightning.conf …` |
