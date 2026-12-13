@@ -14,13 +14,23 @@
 # restart creates new ones. Pass "" to skip them: Liquid flows still work, Lightning not.
 #
 # Before touching the app it checks, in order: the bundle, the installed app, and that the
-# app itself (not just adb shell) reaches the Electrum servers. See GUIDE.md "When it fails".
+# app itself (not just adb shell) reaches the Electrum servers. See GUIDE.md "Troubleshooting".
 set -euo pipefail
 
 PKG=com.greenaddress.greenbits_android_wallet.dev
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROPS="$HERE/../../local.properties"
-ADB="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+# adb: ANDROID_HOME, then PATH, then Android Studio's default SDK folder (Linux, macOS)
+ADB=""
+for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+    [ -n "$sdk" ] && [ -x "$sdk/platform-tools/adb" ] && { ADB="$sdk/platform-tools/adb"; break; }
+done
+[ -n "$ADB" ] || ADB="$(command -v adb || true)"
+for sdk in "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+    [ -n "$ADB" ] && break
+    [ -x "$sdk/platform-tools/adb" ] && ADB="$sdk/platform-tools/adb"
+done
+[ -n "$ADB" ] || { echo "run.sh: adb not found: set ANDROID_HOME to your Android SDK folder" >&2; exit 1; }
 MAESTRO="$(command -v maestro || echo "$HOME/.maestro/bin/maestro")"
 
 fail() { echo "run.sh: $*" >&2; exit 1; }
@@ -56,6 +66,17 @@ if [ -n "$BUNDLE" ]; then
     for f in ca.crt users/nobody.crt users/nobody-key.pem; do
         [ -f "$CERTS/$f" ] || fail "missing $CERTS/$f"
     done
+    # On Linux the container writes the certificates as root, and nobody-key.pem is
+    # readable by root only. Copy them out of the container instead (same files: the
+    # data dir is the container's /data).
+    if [ ! -r "$CERTS/users/nobody-key.pem" ]; then
+        DIR="$(mktemp -d)"
+        docker cp -q gl-testserver:/data/gl-testserver/certs "$DIR/" ||
+            fail "cannot read $CERTS/users/nobody-key.pem, nor copy it from the gl-testserver container"
+        cmp -s "$DIR/certs/ca.crt" "$CERTS/ca.crt" ||
+            fail "the running gl-testserver's certificates differ from $CERTS: pass its data dir"
+        CERTS="$DIR/certs"
+    fi
 fi
 
 # 2. The app

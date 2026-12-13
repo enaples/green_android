@@ -24,52 +24,39 @@ STACK_LIQUID_EXPLORER=http://<host>:9090
 Electrum servers are plain TCP. With a custom chain configured, testnet wallets do not get
 Blockstream's multisig or AMP 2 accounts for that chain.
 
-The testserver hands the app the address of its Greenlight nodes, so start it with an
-address the device can reach: `GL_ADVERTISE_HOST=<host> docker compose up -d gl-testserver`.
+All hosts must be `localhost`: `run.sh` forwards each port with `adb reverse`, and apps on
+the emulator can't reach `10.0.2.2`. Start the testserver with
+`GL_ADVERTISE_HOST=localhost` (the stack's `.env`). See `GUIDE.md` for the whole setup.
 
 ## Run
 
 ```bash
-./run.sh ~/Downloads/gl-client-bundle.tgz            # reset app, push certs, default flows
-./run.sh ~/Downloads/gl-client-bundle.tgz flow.yaml  # reset app, push certs, given flows
-maestro test flow.yaml                               # current app state, no reset
+DATA=~/Documents/bitcoin-testing-tools/gl-testserver/data
+./run.sh "$DATA"                     # reset app, push certs, default flows
+./run.sh "$DATA" flow.yaml           # reset app, push certs, given flows
+./run.sh --setup-only "$DATA"        # reset app, push certs, no flows (Maestro Studio)
+maestro test flow.yaml               # current app state, no reset
 ```
 
 Default flows: `liquid_receive.yaml`, `enable_lightning.yaml`. Since `run.sh` resets the
-app, it always runs `create_testnet_wallet.yaml` first. The other flows start from
-`open_wallet.yaml` (launch, PIN login, back to the wallet home), so they also run on
+app, it always runs `create_testnet_wallet.yaml` first (PIN 111111). The other flows start
+from `open_wallet.yaml` (launch, PIN login, back to the wallet home), so they also run on
 their own with `maestro test` against an existing wallet.
 
-The bundle holds the testserver's `client.env` and certificates. Every testserver
-restart creates new certificates and forgets its nodes, so build a new bundle and
-rerun `run.sh` after each restart.
+`run.sh` also accepts a `gl-client-bundle.tgz` in place of the data folder. Every
+testserver restart creates new certificates and forgets its nodes, so rerun `run.sh` after
+each restart.
 
 ## Lightning receive
 
-The Greenlight node registered by `enable_lightning.yaml` has no channels, so it
-cannot create invoices yet. Open one from `cln` on the stack machine, keeping the app
-open on the wallet: the node needs its signer to accept the channel.
-
-```bash
-# Connect the most recently started Greenlight node to cln. Greenlight nodes run
-# --offline, so the connection has to come from the node side.
-CLN_ID=$(docker exec cln cli getinfo | jq -r .id)
-docker exec -i gl-testserver python - "$CLN_ID@cln:39735" <<'EOF'
-import glob, os, sys
-from pyln.client import LightningRpc
-sock = max(glob.glob("/tmp/**/node-*/signet/lightning-rpc", recursive=True), key=os.path.getmtime)
-rpc = LightningRpc(sock)
-rpc.connect(sys.argv[1])
-print(rpc.getinfo()["id"])
-EOF
-
-# Fund a channel to the printed node id, then wait for it to confirm
-docker exec cln cli fundchannel <greenlight_node_id> 1000000
-```
-
-Once the channel is active, create an invoice and pay it from `cln2`:
+gl-testserver connects the app's Greenlight node to `cln`, the LSP (`lsp-connect.py` in
+the stack). `cln` opens a JIT channel when a payment for the node arrives, so pay from
+`cln2`, which has a channel to `cln`. Keep the app open on the invoice screen: its signer
+must approve the channel.
 
 ```bash
 maestro test lightning_receive.yaml
 docker exec cln2 cli xpay <invoice>
 ```
+
+`GUIDE.md` (D.5) covers the one-time `cln2 → cln` channel.
