@@ -49,4 +49,7 @@ env:
     visible:
       id: "total_balance"
     timeout: 60000
-- assertVisible: "Testnet Liquid Bitcoin"
+# Home banners can push the asset list below the fold
+- scrollUntilVisible:
+    element: "Testnet Liquid Bitcoin"
+    timeout: 30000

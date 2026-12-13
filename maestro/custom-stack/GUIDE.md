@@ -79,6 +79,17 @@ GL_ADVERTISE_HOST=localhost docker compose up -d
 docker ps --format '{{.Names}}\t{{.Status}}'
 ```
 
+**Wait until gl-testserver is `healthy` before going further.** It creates its
+certificates right away, but the scheduler on port 2601 only starts later. Docker still
+accepts connections on 2601 and drops them. On a first start, or after its CLN cache
+volume is lost, it downloads every Core Lightning version under Rosetta, which can take
+hours. `healthy` means `metadata.json` exists:
+
+```bash
+docker inspect -f '{{.State.Health.Status}}' gl-testserver   # must print: healthy
+ls ~/Documents/bitcoin-testing-tools/gl-testserver/data/metadata.json
+```
+
 `GL_ADVERTISE_HOST` is the address the testserver gives the app for its nodes. Keep it
 `localhost`: the testserver's certificates only accept `localhost`, and `adb reverse`
 (section 2.3) forwards the device's `localhost` to your Mac.
@@ -154,6 +165,11 @@ Rules the code enforces:
 - Values are trimmed, and trailing `/` is removed from explorer URLs.
 
 ### 1.5 Get the certificates onto the device
+
+> **Run `run.sh` only after installing the build (1.6).** It resets whatever app is
+> installed and creates a wallet with it. Run before the install, it uses the previous
+> build and its old `STACK_*` hosts, so wallet creation hangs. The correct order is:
+> stack healthy → `installDevelopmentDebug` → `run.sh`.
 
 The app needs three files from the running testserver, at these device paths:
 
@@ -481,6 +497,9 @@ work first.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| Wallet creation hangs. Logcat shows `gdk_electrum … connection timed out` after about 90 s, but the ports answer from `adb shell nc` | The Mac is out of memory (`sysctl vm.swapusage` near full), so the emulator stalls and may crash | Free memory: `./gradlew --stop` after installing, close Android Studio if you run the emulator from the CLI, stop unused containers. Then cold-boot the emulator |
+| Wallet creation hangs right after `run.sh` | `run.sh` ran before the new build was installed, so it used the old `STACK_*` hosts | Install first, then `run.sh` (1.5) |
+| `run.sh`: `No …/metadata.json: gl-testserver is not ready yet` | The scheduler hasn't started (it's still downloading CLN versions) | Wait for `healthy` (1.2). Liquid-only tests can run without certificates: `./run.sh "" liquid_receive.yaml` |
 | Testnet wallet never syncs, balance stays empty | Electrum host unreachable, usually because the Mac's IP changed | `ipconfig getifaddr en0`, then update `STACK_*` and rebuild. Better: switch to `10.0.2.2` (1.3) |
 | App crashes on launch right after a `local.properties` change | Partial Liquid configuration | Set all three `STACK_LIQUID_*` core values, or none |
 | "Enable Lightning" fails, connection refused or timeout | `adb reverse` rules lost after an emulator or adb restart | Run `run.sh` again, or the loop in 2.3. Check with `adb reverse --list` |

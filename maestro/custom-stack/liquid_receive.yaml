@@ -5,6 +5,11 @@
 appId: com.greenaddress.greenbits_android_wallet.dev
 ---
 - runFlow: open_wallet.yaml
+# Home banners can push the asset list below the fold
+- scrollUntilVisible:
+    element:
+      id: ${LIQUID_ASSET}
+    timeout: 30000
 - tapOn:
     id: ${LIQUID_ASSET}
 - tapOn: "Receive"
