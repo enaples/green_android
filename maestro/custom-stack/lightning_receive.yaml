@@ -7,6 +7,11 @@ env:
 ---
 - runFlow: open_wallet.yaml
 
+# Home banners can push the asset list below the fold
+- scrollUntilVisible:
+    element:
+      id: "lnbtc"
+    timeout: 30000
 - tapOn:
     id: "lnbtc"
 - tapOn: "Receive"

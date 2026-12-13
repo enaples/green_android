@@ -14,7 +14,8 @@ appId: com.greenaddress.greenbits_android_wallet.dev
     timeout: 120000
 - assertNotVisible: "Something went wrong.*"
 - tapOn: "Home"
-- extendedWaitUntil:
-    visible:
+# The Lightning asset appears once the node is up, maybe below the fold
+- scrollUntilVisible:
+    element:
       id: "lnbtc"
     timeout: 90000
