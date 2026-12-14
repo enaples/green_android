@@ -192,9 +192,7 @@ cd ~/Documents/bitcoin-testing-tools
 nohup ./liquid_miner.sh &             # mines Liquid blocks; keep it running
 ```
 
-> Rebuilding the chain creates a new genesis hash and policy asset. Afterwards, also
-> recreate `electrs-liquid` (below, with its volume removed) and update `local.properties`
-> (C.1).
+> Rebuilding the chain creates a new genesis hash and policy asset. Afterwards, also recreate `electrs-liquid` (below, with its volume removed) and update `local.properties` (C.1).
 
 **After a reboot**, the chain is still there, but its containers and the miner are stopped:
 
@@ -489,11 +487,19 @@ maestro test lightning_receive.yaml      # creates a 0.001 BTC invoice and shows
 ```
 
 Keep the app in the foreground on the invoice screen: the app's signer must approve the
-JIT channel. Read the invoice from the screen, or from logcat, then pay it:
+JIT channel. Copy the invoice from the app (the `lightning:` prefix is accepted), then
+check that `cln2` is connected to `cln` and pay:
 
 ```bash
+docker exec cln2 cli listpeerchannels | jq -c '.channels[] | {state, peer_connected}'
+# peer_connected false (after a cln restart)? Reconnect:
+docker exec cln2 cli connect "$(docker exec cln cli getinfo | jq -r .id)@cln:39735"
+
 docker exec cln2 cli xpay <invoice>
 ```
+
+A successful payment opens the `cln → app` channel. Check it with
+`docker exec cln cli listpeerchannels | jq -c '.channels[] | {peer_id, state}'`.
 
 ### D.6 Logs
 
@@ -813,6 +819,8 @@ Go back to A.6.
 | App says it can't find any LSP for a JIT channel | The app's Greenlight node isn't connected to `cln` | Check `docker logs gl-testserver 2>&1 \| grep lsp-connect` (B.4). No `lsp-connect` lines: the image predates the watcher, so run `docker compose build --no-cache gl-testserver && docker compose up -d gl-testserver`, then `run.sh`. `(retrying)` lines: keep the app open, since the connect needs its signer |
 | JIT channel never opens, payment fails | gl-testserver uses the wrong LSP: a stale `GL_LSP` in `.env`, or it started before `cln` | Fix `.env` (B.1), `docker compose restart gl-testserver`, check the LSP line (B.4), then `run.sh` |
 | `cln` exits: `bind-addr=<id>:39735: Unable to parse address` | An old `lightning.conf` bound to a removed container's hostname | Update `bitcoin-testing-tools` (the entrypoint now rewrites `bind-addr`), then `docker compose build cln && docker compose up -d cln cln2` |
+| `xpay`: `unknown_next_peer for the invoice's route hint`, and `cln`'s log shows `No peer channel with scid=…` | `cln` runs the released LSPS2 service, which doesn't intercept the payment, in place of the MPP one the stack builds | Update `bitcoin-testing-tools` (the Dockerfile now installs the MPP plugin over the released one), then `docker compose build cln && docker compose up -d cln cln2`. Check: `docker exec cln cli listconfigs \| jq '.configs["dev-lsps2-collect-timeout"]'` isn't `null` |
+| `xpay`: `Could not find a usable set of paths` right after `cln` restarted | `cln2` isn't connected to `cln`: it retries `cln`'s old address | `docker exec cln2 cli connect "$(docker exec cln cli getinfo \| jq -r .id)@cln:39735"` |
 | `xpay`: `Unknown source node <cln id>` | Paid from the LSP itself | Pay from `cln2` through its channel to `cln` (D.5) |
 | Invoice expired before paying | Invoices last about 1 hour | Create a new one with `lightning_receive.yaml` |
 | No Lightning option in the testnet wallet | Not a `development` build, or blank `STACK_GL_SCHEDULER` | Check `BuildConfig` (C.5). Use `installDevelopmentDebug` |
