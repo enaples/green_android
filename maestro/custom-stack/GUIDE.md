@@ -240,26 +240,22 @@ docker exec cln cli getinfo | jq -r .id                         # the same <id>
 You need, all `Up`: `btc_sig_miner`, `electrs-blockstream`, `nginx`, `cln`, `cln2`,
 `gl-testserver` (healthy), `liquid1`…`liquid5`, `electrs-liquid`.
 
-- **gl-testserver** creates its certificates right away, but its scheduler on port 2601
-  starts only later. `healthy` means it's ready. On a first start it downloads every
-  Core Lightning version, which can take a long time (hours under Rosetta).
-- **If the LSP line says `none`** or shows a different id than `cln`, `cln` wasn't up when
-  gl-testserver started. Run `docker compose restart gl-testserver`.
-- **How the app finds the LSP.** The testserver itself never connects its Greenlight
-  nodes to any peer. A watcher in the container (`gl-testserver/lsp-connect.py`) connects
-  every node to `cln` within a few seconds of the app starting it, and again whenever the
-  connection drops. After "Enable Lightning", check:
+- **gl-testserver** creates its certificates right away, but its scheduler on port 2601 starts only later. `healthy` means it's ready. On a first start it downloads every Core Lightning version, which can take a long time (hours under Rosetta).
+- **If the LSP line says `none`** or shows a different id than `cln`, `cln` wasn't up when gl-testserver started. Run `docker compose restart gl-testserver`.
+- **How the app finds the LSP.** The testserver itself never connects its Greenlight nodes to any peer. A watcher in the container (`gl-testserver/lsp-connect.py`) connects every node to `cln` within a few seconds of the app starting it, and again whenever the connection drops. After "Enable Lightning", check:
 
   ```bash
   docker logs gl-testserver 2>&1 | grep lsp-connect
   #   lsp-connect: connecting every node to <cln id>@cln:39735
   #   lsp-connect: node <app node id> connected to the LSP
   ```
+### Patch gl-testerver
+Since glsdk has not yet SIGNET, we need to patch gl-testerver python script with:
+ ```bash
+docker exec gl-testserver sh -c 'F=/opt/venv/lib/python3.10/site-packages/gltesting/scheduler.py; cp $F $F.orig; sed -i "226s|network=req.network,|network=os.environ.get(\"TEST_NETWORK\") or req.network, # the server runs a single chain|" $F; sed -n 224,228p $F'; docker restart gl-testserver >/dev/null; for i in $(seq 1 60); do s=$(docker inspect -f '{{.State.Health.Status}}' gl-testserver); [ "$s" = healthy ] && break; sleep 5; done; echo health=$s; docker exec gl-testserver grep -c 'TEST_NETWORK") or req.network' /opt/venv/lib/python3.10/site-packages/gltesting/scheduler.py
+```
 
-**Every gl-testserver start is a fresh server.** It deletes its previous certificates and
-forgets every node. After any gl-testserver restart, run `run.sh` again (D.3). It resets
-the app and pushes the new certificates. A wallet from the previous run holds Lightning
-credentials the new server doesn't know.
+**Every gl-testserver start is a fresh server.** It deletes its previous certificates and forgets every node. After any gl-testserver restart, run `run.sh` again (D.3). It resets the app and pushes the new certificates. A wallet from the previous run holds Lightning credentials the new server doesn't know.
 
 ---
 
